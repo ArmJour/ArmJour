@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="./assets/neofetch-light.98f8141b.svg" />
-  <img src="./assets/neofetch-dark.84775b49.svg" width="100%" alt="neofetch-style profile card" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/neofetch-light.1a5009ee.svg" />
+  <img src="./assets/neofetch-dark.260dcabb.svg" width="100%" alt="neofetch-style profile card" />
 </picture>
 
 <picture>
@@ -20,8 +20,8 @@
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="./assets/activity-light.ac4b5058.svg" />
-  <img src="./assets/activity-dark.5deafa96.svg" width="100%" alt="Contribution activity, last 26 weeks" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/activity-light.1e6f1e46.svg" />
+  <img src="./assets/activity-dark.7d9b0d4d.svg" width="100%" alt="Contribution activity, last 26 weeks" />
 </picture>
 
 <code>~/links</code>&nbsp; <a href="https://github.com/armjour">GitHub</a>
