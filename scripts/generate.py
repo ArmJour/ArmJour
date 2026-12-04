@@ -309,10 +309,14 @@ def load_avatar(data: dict, avatar_path: str | None):
     from PIL import Image, ImageDraw, ImageFilter
     if avatar_path:
         return Image.open(avatar_path).convert("RGBA")
-    if data.get("avatar_url"):
-        req = urllib.request.Request(data["avatar_url"], headers={"User-Agent": "profile-cards"})
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return Image.open(io.BytesIO(r.read())).convert("RGBA")
+    for url in filter(None, [data.get("avatar_url"), f"https://github.com/{data['login']}.png?size=256"]):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "profile-cards"})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return Image.open(io.BytesIO(r.read())).convert("RGBA")
+        except Exception as e:  # noqa: BLE001
+            print(f"warning: couldn't fetch avatar from {url}: {e}", file=sys.stderr)
+    print("warning: using a placeholder figure; pass --avatar path/to/image to use your own", file=sys.stderr)
     # demo placeholder: a soft figure on a transparent background
     img = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -322,24 +326,64 @@ def load_avatar(data: dict, avatar_path: str | None):
     return img.filter(ImageFilter.GaussianBlur(3))
 
 
-def ascii_art(img, cols: int, mode: str, t: dict, theme: str) -> list[list[tuple[str, str]]]:
-    from PIL import Image
+def background_mask(px, cols: int, rows: int, tol: float = 52) -> set:
+    """Flood-fill from the edges over pixels close to the dominant border colour.
+
+    GitHub avatars are usually opaque squares; this blanks a flat-ish background so
+    only the subject is drawn. Busy backgrounds (border colours too varied) are kept.
+    """
+    border = [(x, y) for x in range(cols) for y in (0, rows - 1)] + \
+             [(x, y) for y in range(rows) for x in (0, cols - 1)]
+    cols_rgb = sorted(px[p][:3] for p in border)
+    ref = cols_rgb[len(cols_rgb) // 2]  # median-ish border colour
+
+    def dist(c):
+        return sum((a - b) ** 2 for a, b in zip(c[:3], ref)) ** 0.5
+
+    if sum(dist(px[p]) < tol for p in border) < 0.6 * len(border):
+        return set()
+    seen, stack = set(), [p for p in border if dist(px[p]) < tol]
+    while stack:
+        x, y = stack.pop()
+        if (x, y) in seen:
+            continue
+        seen.add((x, y))
+        for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if 0 <= nx < cols and 0 <= ny < rows and (nx, ny) not in seen and dist(px[(nx, ny)]) < tol:
+                stack.append((nx, ny))
+    return seen
+
+
+def ascii_art(img, cols: int, mode: str, t: dict, theme: str, remove_bg: bool = True) -> list[list[tuple[str, str]]]:
+    from PIL import Image, ImageFilter, ImageOps
     w, h = img.size
     rows = max(1, round(cols * (h / w) * 0.5))
+    # boost local contrast + edges first, otherwise faces turn to mush at this size
+    alpha = img.getchannel("A")
+    rgb = ImageOps.autocontrast(img.convert("RGB"), cutoff=1)
+    rgb = rgb.filter(ImageFilter.UnsharpMask(radius=3, percent=160, threshold=2))
+    img = Image.merge("RGBA", (*rgb.split(), alpha))
     small = img.resize((cols, rows), Image.LANCZOS)
-    bg = Image.new("RGBA", small.size, (0, 0, 0, 0))
+    px = {(x, y): small.getpixel((x, y)) for x in range(cols) for y in range(rows)}
+    blank = {p for p, c in px.items() if c[3] < 40}
+    if remove_bg:
+        blank |= background_mask(px, cols, rows)
+    # stretch contrast over the subject only, so faces don't come out as mush
+    fg = [lum(px[p][:3]) ** 0.5 for p in px if p not in blank] or [0, 1]
+    lo, hi = min(fg), max(fg)
+    span = (hi - lo) or 1
     out = []
     dark = theme == "dark"
     base = hex2rgb(t["text"])
     for yy in range(rows):
         line = []
         for xx in range(cols):
-            r, g, b, a = small.getpixel((xx, yy))
-            if a < 40:
+            r, g, b, a = px[(xx, yy)]
+            if (xx, yy) in blank:
                 line.append((" ", ""))
                 continue
-            L = lum((r, g, b)) ** 0.5
-            L = L if dark else 1 - L
+            L = (lum((r, g, b)) ** 0.5 - lo) / span
+            L = 0.12 + 0.88 * (L if dark else 1 - L)  # never fully blank inside the subject
             ch = RAMP[min(len(RAMP) - 1, int(L * (len(RAMP) - 1) + 0.5))]
             if mode == "green":
                 col = mix(hex2rgb(t["dim"]), hex2rgb(t["green"]), L)
@@ -350,7 +394,6 @@ def ascii_art(img, cols: int, mode: str, t: dict, theme: str) -> list[list[tuple
             col = tuple((int(v) // 24) * 24 for v in col)  # quantise so runs can merge
             line.append((ch, rgb2hex(col)))
         out.append(line)
-    del bg
     return out
 
 
@@ -396,8 +439,9 @@ def neofetch_card(data, cfg, t, theme, avatar) -> str:
         pair("Streak", f"{cur}d", "Best streak", f"{best}d"),
     ]
 
-    art = ascii_art(avatar, cfg.get("ascii_columns", 56), cfg.get("ascii_color", "avatar"), t, theme)
-    afs, alh = 7.5, 8.4  # ascii font-size / line height
+    art = ascii_art(avatar, cfg.get("ascii_columns", 64), cfg.get("ascii_color", "avatar"), t, theme,
+                    cfg.get("ascii_remove_bg", True))
+    afs, alh = 6.6, 7.4  # ascii font-size / line height
     art_w = len(art[0]) * afs * CHAR_W
     art_h = len(art) * alh
     fs, lh = 12.5, 19
@@ -409,13 +453,42 @@ def neofetch_card(data, cfg, t, theme, avatar) -> str:
     height = int(top + body_h + 64)
 
     cls = {"muted": t["muted"], "dim": t["dim"], "text": t["text"], "blue": t["blue"], "blue_b": t["blue"]}
-    s = [svg_open(width, height, f"{name}: neofetch-style profile card")]
+
+    # ---- animation timeline (seconds). CSS only, so it runs inside GitHub's <img> sandbox
+    # and restarts every time the README is opened.
+    cmd = "neofetch"
+    t_type, per_char = 0.6, 0.11              # start typing, delay per keystroke
+    t_out = t_type + len(cmd) * per_char + 0.35  # "Enter" pressed, output starts
+    row_step, line_step = 0.022, 0.055
+    t_end = t_out + max(len(art) * row_step, len(lines) * line_step) + 0.15
+
+    def delay(sec):
+        return f' style="animation-delay:{sec:.2f}s"'
+
+    css = ('.a{opacity:0;animation:show .01s linear forwards}@keyframes show{to{opacity:1}}'
+           '.h{animation:hide .01s linear forwards}@keyframes hide{to{opacity:0}}'
+           f'.tc{{animation:type {len(cmd) * per_char:.2f}s steps({len(cmd)},end) {t_type:.2f}s forwards}}'
+           f'@keyframes type{{to{{transform:translateX({len(cmd) * 13 * CHAR_W:.1f}px)}}}}'
+           '@media (prefers-reduced-motion:reduce){.a{animation:none;opacity:1}.h{display:none}}')
+    s = [svg_open(width, height, f"{name}: neofetch-style profile card", css)]
     s.append(f'<rect x="0.5" y="0.5" width="{width - 1}" height="{height - 1}" rx="10" '
              f'fill="{t["bg"]}" stroke="{t["accent_border"]}"/>')
-    s.append(f'<text x="{pad}" y="34" font-size="13" class="b" xml:space="preserve">'
-             f'<tspan fill="{t["blue"]}">{host}</tspan><tspan fill="{t["text"]}">:~$ neofetch</tspan></text>')
 
-    # ascii avatar
+    # first prompt + typed command, one glyph at a time
+    ps1 = f"{host}:~$ "
+    cw = 13 * CHAR_W
+    s.append(f'<text x="{pad}" y="34" font-size="13" class="b" xml:space="preserve" '
+             f'textLength="{len(ps1) * cw:.1f}" lengthAdjust="spacing">'
+             f'<tspan fill="{t["blue"]}">{host}</tspan><tspan fill="{t["text"]}">:~$ </tspan></text>')
+    cx0 = pad + len(ps1) * cw
+    for i, ch in enumerate(cmd):
+        s.append(f'<text class="a b" x="{cx0 + i * cw:.1f}" y="34" font-size="13" fill="{t["text"]}"'
+                 f'{delay(t_type + (i + 1) * per_char - 0.01)}>{escape(ch)}</text>')
+    # typing cursor: blinks while idle, slides along while typing, vanishes on Enter
+    s.append(f'<g class="h"{delay(t_out)}><rect class="tc" x="{cx0:.1f}" y="23" width="{cw * 0.95:.1f}" '
+             f'height="14" fill="{t["text"]}"/></g>')
+
+    # ascii avatar, printed top to bottom
     ay = top + (body_h - art_h) / 2
     for i, row in enumerate(art):
         runs, cur_txt, cur_col = [], "", None
@@ -432,26 +505,31 @@ def neofetch_card(data, cfg, t, theme, avatar) -> str:
         if not "".join(r[0] for r in runs).strip():
             continue
         spans = "".join(f'<tspan fill="{c or t["dim"]}">{escape(txt)}</tspan>' for txt, c in runs)
-        s.append(f'<text x="{pad}" y="{ay + (i + 1) * alh:.1f}" font-size="{afs}" xml:space="preserve" '
-                 f'textLength="{art_w:.1f}" lengthAdjust="spacingAndGlyphs">{spans}</text>')
+        s.append(f'<text class="a" x="{pad}" y="{ay + (i + 1) * alh:.1f}" font-size="{afs}" xml:space="preserve" '
+                 f'textLength="{art_w:.1f}" lengthAdjust="spacingAndGlyphs"{delay(t_out + i * row_step)}>'
+                 f'{spans}</text>')
 
-    # info column
+    # info column, line by line
     ix = pad + art_w + 36
+    bold = ' class="b"'
     for i, line in enumerate(lines):
         if not line:
             continue
-        bold = ' class="b"'
         spans = "".join(f'<tspan fill="{cls[k]}"{bold if k.startswith("blue") else ""}>'
                         f'{escape(txt)}</tspan>' for txt, k in line)
         n = sum(len(txt) for txt, _ in line)
-        s.append(f'<text x="{ix:.1f}" y="{top + (i + 1) * lh}" font-size="{fs}" xml:space="preserve" '
-                 f'textLength="{n * fs * CHAR_W:.1f}" lengthAdjust="spacing">{spans}</text>')
+        s.append(f'<text class="a" x="{ix:.1f}" y="{top + (i + 1) * lh}" font-size="{fs}" xml:space="preserve" '
+                 f'textLength="{n * fs * CHAR_W:.1f}" lengthAdjust="spacing"{delay(t_out + i * line_step)}>'
+                 f'{spans}</text>')
 
+    # closing prompt with a blinking cursor
     by = height - 26
-    s.append(f'<text x="{pad}" y="{by}" font-size="13" class="b" xml:space="preserve">'
-             f'<tspan fill="{t["blue"]}">{host}</tspan><tspan fill="{t["text"]}">:~$</tspan></text>')
-    cx = pad + (len(host) + 4) * 13 * CHAR_W
-    s.append(f'<rect class="cur" x="{cx:.1f}" y="{by - 11}" width="7" height="14" fill="{t["text"]}"/>')
+    s.append(f'<g class="a"{delay(t_end)}>'
+             f'<text x="{pad}" y="{by}" font-size="13" class="b" xml:space="preserve" '
+             f'textLength="{len(ps1) * cw:.1f}" lengthAdjust="spacing">'
+             f'<tspan fill="{t["blue"]}">{host}</tspan><tspan fill="{t["text"]}">:~$ </tspan></text>'
+             f'<rect class="cur" x="{pad + len(ps1) * cw:.1f}" y="{by - 11}" width="{cw * 0.95:.1f}" '
+             f'height="14" fill="{t["text"]}"/></g>')
     s.append("</svg>")
     return "".join(s)
 

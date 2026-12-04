@@ -18,7 +18,8 @@
     "C#": "#7c5ce0",
     "ShaderLab": "#8b949e"
   },
-  "ascii_columns": 56,
+  "ascii_columns": 64,
   "ascii_color": "avatar",
+  "ascii_remove_bg": true,
   "avatar_path": ""
 }
