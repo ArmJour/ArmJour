@@ -326,16 +326,21 @@ def load_avatar(data: dict, avatar_path: str | None):
     return img.filter(ImageFilter.GaussianBlur(3))
 
 
-def background_mask(px, cols: int, rows: int, tol: float = 52) -> set:
-    """Flood-fill from the edges over pixels close to the dominant border colour.
+def background_mask(px, blank: set, cols: int, rows: int, tol: float = 52) -> set:
+    """Flood-fill inward over pixels close to the dominant edge colour.
 
-    GitHub avatars are usually opaque squares; this blanks a flat-ish background so
-    only the subject is drawn. Busy backgrounds (border colours too varied) are kept.
+    GitHub avatars are often a subject on a flat backdrop; this blanks that backdrop so
+    only the subject is drawn. Returns an empty set when the backdrop is too varied
+    (a photo), in which case the caller falls back to focus-based fading.
     """
-    border = [(x, y) for x in range(cols) for y in (0, rows - 1)] + \
-             [(x, y) for y in range(rows) for x in (0, cols - 1)]
-    cols_rgb = sorted(px[p][:3] for p in border)
-    ref = cols_rgb[len(cols_rgb) // 2]  # median-ish border colour
+    def inside(x, y):
+        return 0 <= x < cols and 0 <= y < rows and (x, y) not in blank
+
+    border = [(x, y) for x in range(cols) for y in range(rows) if inside(x, y) and
+              any(not inside(nx, ny) for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))]
+    if not border:
+        return set()
+    ref = sorted(px[p][:3] for p in border)[len(border) // 2]
 
     def dist(c):
         return sum((a - b) ** 2 for a, b in zip(c[:3], ref)) ** 0.5
@@ -349,49 +354,73 @@ def background_mask(px, cols: int, rows: int, tol: float = 52) -> set:
             continue
         seen.add((x, y))
         for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
-            if 0 <= nx < cols and 0 <= ny < rows and (nx, ny) not in seen and dist(px[(nx, ny)]) < tol:
+            if inside(nx, ny) and (nx, ny) not in seen and dist(px[(nx, ny)]) < tol:
                 stack.append((nx, ny))
     return seen
 
 
-def ascii_art(img, cols: int, mode: str, t: dict, theme: str, remove_bg: bool = True) -> list[list[tuple[str, str]]]:
-    from PIL import Image, ImageFilter, ImageOps
-    w, h = img.size
-    rows = max(1, round(cols * (h / w) * 0.5))
-    # boost local contrast + edges first, otherwise faces turn to mush at this size
+def ascii_art(img, cols: int, mode: str, t: dict, theme: str, opts: dict) -> list[list[tuple[str, str]]]:
+    """Turn the avatar into coloured ASCII.
+
+    opts: crop ("circle"|"square"), remove_bg (bool), edges (0-1 weight of outlines),
+          focus (0 = off; higher fades low-detail areas such as a blurred backdrop harder)
+    """
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
+    side = min(img.size)  # centre-crop to a square like GitHub does
+    l, tp = (img.width - side) // 2, (img.height - side) // 2
+    img = img.crop((l, tp, l + side, tp + side)).resize((512, 512), Image.LANCZOS)
     alpha = img.getchannel("A")
+    if opts.get("crop", "circle") == "circle":
+        circle = Image.new("L", img.size, 0)
+        ImageDraw.Draw(circle).ellipse((0, 0, 511, 511), fill=255)
+        alpha = ImageChops.multiply(alpha, circle)
+
     rgb = ImageOps.autocontrast(img.convert("RGB"), cutoff=1)
     rgb = rgb.filter(ImageFilter.UnsharpMask(radius=3, percent=160, threshold=2))
-    img = Image.merge("RGBA", (*rgb.split(), alpha))
-    small = img.resize((cols, rows), Image.LANCZOS)
+    gray = rgb.convert("L")
+    edges = ImageOps.autocontrast(gray.filter(ImageFilter.FIND_EDGES).filter(ImageFilter.GaussianBlur(2)), cutoff=2)
+    detail = ImageChops.difference(gray, gray.filter(ImageFilter.GaussianBlur(12)))
+    detail = ImageOps.autocontrast(detail.filter(ImageFilter.GaussianBlur(16)), cutoff=2)
+
+    rows = round(cols * 0.5)  # character cells are ~2x taller than wide
+    small = Image.merge("RGBA", (*rgb.split(), alpha)).resize((cols, rows), Image.LANCZOS)
+    em, dm = edges.resize((cols, rows), Image.BOX), detail.resize((cols, rows), Image.BOX)
     px = {(x, y): small.getpixel((x, y)) for x in range(cols) for y in range(rows)}
-    blank = {p for p, c in px.items() if c[3] < 40}
-    if remove_bg:
-        blank |= background_mask(px, cols, rows)
-    # stretch contrast over the subject only, so faces don't come out as mush
+
+    blank = {p for p, c in px.items() if c[3] < 128}
+    flat_bg = background_mask(px, blank, cols, rows) if opts.get("remove_bg", True) else set()
+    blank |= flat_bg
+    focus = 0 if flat_bg else float(opts.get("focus", 0.5))
+    ew = float(opts.get("edges", 0.3))
+
     fg = [lum(px[p][:3]) ** 0.5 for p in px if p not in blank] or [0, 1]
-    lo, hi = min(fg), max(fg)
-    span = (hi - lo) or 1
-    out = []
+    lo, span = min(fg), (max(fg) - min(fg)) or 1
     dark = theme == "dark"
     base = hex2rgb(t["text"])
+    out = []
     for yy in range(rows):
         line = []
         for xx in range(cols):
-            r, g, b, a = px[(xx, yy)]
             if (xx, yy) in blank:
                 line.append((" ", ""))
                 continue
+            r, g, b, _ = px[(xx, yy)]
             L = (lum((r, g, b)) ** 0.5 - lo) / span
-            L = 0.12 + 0.88 * (L if dark else 1 - L)  # never fully blank inside the subject
-            ch = RAMP[min(len(RAMP) - 1, int(L * (len(RAMP) - 1) + 0.5))]
+            tone = L if dark else 1 - L  # how strongly this pixel "inks" on the card
+            v = (1 - ew) * tone + ew * em.getpixel((xx, yy)) / 255
+            v = min(1.0, max(0.0, v)) ** 1.1
+            if focus:  # fade blurry, dim backdrop; keep detailed or strongly-toned areas (skin, face)
+                keep = max(dm.getpixel((xx, yy)) / 255 / focus, tone ** 1.5 * 1.3)
+                v *= 0.12 + 0.88 * min(1.0, keep)
+            v = max(v, 0.07)  # keep a faint dot so the silhouette stays visible
+            ch = RAMP[min(len(RAMP) - 1, int(v * (len(RAMP) - 1) + 0.5))]
             if mode == "green":
-                col = mix(hex2rgb(t["dim"]), hex2rgb(t["green"]), L)
+                col = mix(hex2rgb(t["dim"]), hex2rgb(t["green"]), v)
             elif mode == "mono":
-                col = mix(hex2rgb(t["dim"]), base, L)
+                col = mix(hex2rgb(t["dim"]), base, v)
             else:  # avatar colours, lifted toward the text colour so they read on the card
                 col = mix((r, g, b), base, 0.25)
-            col = tuple((int(v) // 24) * 24 for v in col)  # quantise so runs can merge
+            col = tuple((int(c) // 24) * 24 for c in col)  # quantise so runs can merge
             line.append((ch, rgb2hex(col)))
         out.append(line)
     return out
@@ -439,9 +468,10 @@ def neofetch_card(data, cfg, t, theme, avatar) -> str:
         pair("Streak", f"{cur}d", "Best streak", f"{best}d"),
     ]
 
-    art = ascii_art(avatar, cfg.get("ascii_columns", 64), cfg.get("ascii_color", "avatar"), t, theme,
-                    cfg.get("ascii_remove_bg", True))
-    afs, alh = 6.6, 7.4  # ascii font-size / line height
+    art = ascii_art(avatar, cfg.get("ascii_columns", 72), cfg.get("ascii_color", "avatar"), t, theme, {
+        "crop": cfg.get("ascii_crop", "circle"), "remove_bg": cfg.get("ascii_remove_bg", True),
+        "edges": cfg.get("ascii_edges", 0.3), "focus": cfg.get("ascii_focus", 0.5)})
+    afs, alh = 7, 7.9  # ascii font-size / line height
     art_w = len(art[0]) * afs * CHAR_W
     art_h = len(art) * alh
     fs, lh = 12.5, 19
