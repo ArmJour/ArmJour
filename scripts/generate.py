@@ -75,7 +75,7 @@ query($login: String!, $cursor: String) {
                  privacy: PUBLIC, orderBy: {field: PUSHED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        name url stargazerCount primaryLanguage { name color }
+        name url stargazerCount createdAt pushedAt primaryLanguage { name color }
         languages(first: 20, orderBy: {field: SIZE, direction: DESC}) {
           edges { size node { name color } }
         }
@@ -128,7 +128,8 @@ def fetch(login: str, token: str) -> dict:
     def repo_card(r):
         lang = r.get("primaryLanguage") or {}
         return {"name": r["name"], "url": r["url"], "stars": r["stargazerCount"],
-                "lang": lang.get("name"), "color": lang.get("color")}
+                "lang": lang.get("name"), "color": lang.get("color"),
+                "created": r.get("createdAt", ""), "pushed": r.get("pushedAt", "")}
 
     return {
         "login": user["login"],
@@ -170,7 +171,9 @@ def demo_data() -> dict:
         "avatar_url": None, "followers": 9, "following": 9, "repo_count": 17, "stars": 0,
         "pinned": [{"name": n, "url": f"https://github.com/armjour/{n}", "stars": 0,
                     "lang": l, "color": c} for n, l, c in projects],
-        "recent": [],
+        "recent": [{"name": n, "url": f"https://github.com/armjour/{n}", "stars": 0, "lang": l, "color": c,
+                    "created": f"2026-{12 - i:02d}-01", "pushed": f"2026-11-{28 - 3 * ((i * 5) % 6):02d}"}
+                   for i, (n, l, c) in enumerate([("armjour", None, None)] + projects)],
         "lang_bytes": {"Java": 280, "C#": 280, "ShaderLab": 250, "Python": 60, "HLSL": 50, "CSS": 40, "Shell": 40},
         "lang_color": {"Java": "#b07219", "C#": "#178600", "ShaderLab": "#222c37", "Python": "#3572A5",
                        "HLSL": "#aace60", "CSS": "#563d7c", "Shell": "#89e051"},
@@ -215,12 +218,31 @@ def top_languages(data: dict, cfg: dict) -> list[tuple[str, float, str]]:
 
 
 def pick_projects(data: dict, cfg: dict) -> list[dict]:
-    wanted = cfg.get("projects") or []
-    pool = {r["name"].lower(): r for r in data["pinned"] + data["recent"]}
-    if wanted:
+    """Choose the repos for `ls ~/projects`.
+
+    project_source:
+      "newest"  - most recently created public repos (default)
+      "updated" - most recently pushed-to public repos
+      "pinned"  - the repos pinned on your profile
+      "list"    - exactly the names in "projects"
+    Forks, the profile repo itself (<login>/<login>) and "exclude_projects" are skipped.
+    """
+    source = cfg.get("project_source", "newest")
+    count = cfg.get("project_count", 6)
+    login = data["login"].lower()
+    skip = {n.lower() for n in cfg.get("exclude_projects", [])} | {login}
+
+    if source == "list":
+        pool = {r["name"].lower(): r for r in data["pinned"] + data["recent"]}
         return [pool.get(n.lower(), {"name": n, "url": f"https://github.com/{data['login']}/{n}",
-                                      "stars": 0, "lang": None, "color": None}) for n in wanted]
-    return (data["pinned"] or data["recent"])[: cfg.get("project_count", 6)]
+                                      "stars": 0, "lang": None, "color": None})
+                for n in cfg.get("projects", [])]
+    if source == "pinned":
+        repos = data["pinned"]
+    else:
+        key = "created" if source == "newest" else "pushed"
+        repos = sorted(data["recent"], key=lambda r: r.get(key, ""), reverse=True)
+    return [r for r in repos if r["name"].lower() not in skip][:count]
 
 
 # ----------------------------------------------------------------------------- colour helpers

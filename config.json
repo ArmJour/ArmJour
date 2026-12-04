@@ -18,6 +18,8 @@
     "C#": "#7c5ce0",
     "ShaderLab": "#8b949e"
   },
+  "project_source": "newest",
+  "exclude_projects": [],
   "ascii_columns": 72,
   "ascii_color": "avatar",
   "ascii_remove_bg": true,
