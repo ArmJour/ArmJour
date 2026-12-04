@@ -1,16 +1,29 @@
-## Hi there 👋
+<div align="center">
 
-<!--
-**ArmJour/ArmJour** is a ✨ _special_ ✨ repository because its `README.md` (this file) appears on your GitHub profile.
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="./assets/neofetch-light.svg" />
+  <img src="./assets/neofetch-dark.svg" width="100%" alt="neofetch-style profile card" />
+</picture>
 
-Here are some ideas to get you started:
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="./assets/projects-light.svg" />
+  <img src="./assets/projects-dark.svg" width="100%" alt="ls ~/projects" />
+</picture>
 
-- 🔭 I’m currently working on ...
-- 🌱 I’m currently learning ...
-- 👯 I’m looking to collaborate on ...
-- 🤔 I’m looking for help with ...
-- 💬 Ask me about ...
-- 📫 How to reach me: ...
-- 😄 Pronouns: ...
-- ⚡ Fun fact: ...
--->
+<!-- PROJECTS:START -->
+<a href="https://github.com/armjour/unity-docs-scraper">unity-docs-scraper</a> · <a href="https://github.com/armjour/teikyo-server-config">teikyo-server-config</a> · <a href="https://github.com/armjour/tugas-git-245150207111043">tugas-git-245150207111043</a> · <a href="https://github.com/armjour/Studi-Kasus-DAA-C7">Studi-Kasus-DAA-C7</a> · <a href="https://github.com/armjour/WhosThere">WhosThere</a> · <a href="https://github.com/armjour/Hausser">Hausser</a>
+<!-- PROJECTS:END -->
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="./assets/languages-light.svg" />
+  <img src="./assets/languages-dark.svg" width="100%" alt="Most used languages" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="./assets/activity-light.svg" />
+  <img src="./assets/activity-dark.svg" width="100%" alt="Contribution activity, last 26 weeks" />
+</picture>
+
+<code>~/links</code>&nbsp; <a href="https://github.com/armjour">GitHub</a>
+
+</div>

@@ -1,0 +1,24 @@
+{
+  "username": "armjour",
+  "name": "",
+  "role": "Backend or systems engineer",
+  "contact": {},
+  "projects": [
+    "unity-docs-scraper",
+    "teikyo-server-config",
+    "tugas-git-245150207111043",
+    "Studi-Kasus-DAA-C7",
+    "WhosThere",
+    "Hausser"
+  ],
+  "project_count": 6,
+  "language_count": 5,
+  "exclude_languages": [],
+  "language_colors": {
+    "C#": "#7c5ce0",
+    "ShaderLab": "#8b949e"
+  },
+  "ascii_columns": 56,
+  "ascii_color": "avatar",
+  "avatar_path": ""
+}
