@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import io
 import json
 import os
@@ -644,14 +645,36 @@ def activity_card(data, t, weeks: int = 26) -> str:
 
 # ----------------------------------------------------------------------------- readme
 
-def update_readme(projects):
+CARD_FILE = re.compile(r"(neofetch|projects|languages|activity)-(dark|light)(?:\.[0-9a-f]{8})?\.svg")
+
+
+def write_cards(cards: dict[str, str]) -> dict[str, str]:
+    """Write each card under a content-hashed name, e.g. neofetch-dark.1a2b3c4d.svg.
+
+    GitHub caches README images by URL for several minutes, so a fixed file name keeps
+    showing the old card after an update. A new name per version forces a fresh fetch.
+    """
+    names = {}
+    for key, svg in cards.items():
+        names[key] = f"{key}.{hashlib.sha1(svg.encode()).hexdigest()[:8]}.svg"
+    keep = set(names.values())
+    for old in ASSETS.glob("*.svg"):
+        if CARD_FILE.fullmatch(old.name) and old.name not in keep:
+            old.unlink()
+    for key, svg in cards.items():
+        (ASSETS / names[key]).write_text(svg, encoding="utf-8")
+    return names
+
+
+def update_readme(projects, names: dict[str, str]):
     if not README.exists():
         return
     links = " · ".join(f'<a href="{p["url"]}">{escape(p["name"])}</a>' for p in projects)
     text = README.read_text(encoding="utf-8")
-    new = re.sub(r"(<!-- PROJECTS:START -->).*?(<!-- PROJECTS:END -->)",
-                 lambda m: f"{m.group(1)}\n{links}\n{m.group(2)}", text, flags=re.S)
-    README.write_text(new, encoding="utf-8")
+    text = re.sub(r"(<!-- PROJECTS:START -->).*?(<!-- PROJECTS:END -->)",
+                  lambda m: f"{m.group(1)}\n{links}\n{m.group(2)}", text, flags=re.S)
+    text = CARD_FILE.sub(lambda m: names.get(f"{m.group(1)}-{m.group(2)}", m.group(0)), text)
+    README.write_text(text, encoding="utf-8")
 
 
 # ----------------------------------------------------------------------------- main
@@ -677,12 +700,14 @@ def main():
     langs = top_languages(data, cfg)
 
     ASSETS.mkdir(exist_ok=True)
+    cards = {}
     for theme, t in THEMES.items():
-        (ASSETS / f"neofetch-{theme}.svg").write_text(neofetch_card(data, cfg, t, theme, avatar), encoding="utf-8")
-        (ASSETS / f"projects-{theme}.svg").write_text(projects_card(projects, t), encoding="utf-8")
-        (ASSETS / f"languages-{theme}.svg").write_text(languages_card(langs, t), encoding="utf-8")
-        (ASSETS / f"activity-{theme}.svg").write_text(activity_card(data, t), encoding="utf-8")
-    update_readme(projects)
+        cards[f"neofetch-{theme}"] = neofetch_card(data, cfg, t, theme, avatar)
+        cards[f"projects-{theme}"] = projects_card(projects, t)
+        cards[f"languages-{theme}"] = languages_card(langs, t)
+        cards[f"activity-{theme}"] = activity_card(data, t)
+    names = write_cards(cards)
+    update_readme(projects, names)
     print(f"Wrote 8 cards to {ASSETS} for {data['login']}")
 
 
