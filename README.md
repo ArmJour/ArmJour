@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="./assets/neofetch-light.7a3381ac.svg" />
-  <img src="./assets/neofetch-dark.afb8a66e.svg" width="100%" alt="neofetch-style profile card" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/neofetch-light.6ec73eec.svg" />
+  <img src="./assets/neofetch-dark.7e96ac7d.svg" width="100%" alt="neofetch-style profile card" />
 </picture>
 
 <picture>
@@ -15,13 +15,13 @@
 <!-- PROJECTS:END -->
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="./assets/languages-light.b44aba7a.svg" />
-  <img src="./assets/languages-dark.f61b6999.svg" width="100%" alt="Most used languages" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/languages-light.c0a16d18.svg" />
+  <img src="./assets/languages-dark.477ce42a.svg" width="100%" alt="Most used languages" />
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="./assets/activity-light.f040e0d9.svg" />
-  <img src="./assets/activity-dark.f860d7f5.svg" width="100%" alt="Contribution activity, last 26 weeks" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/activity-light.37b9a9f0.svg" />
+  <img src="./assets/activity-dark.52c62ec1.svg" width="100%" alt="Contribution activity, last 26 weeks" />
 </picture>
 
 <code>~/links</code>&nbsp; <a href="https://github.com/armjour">GitHub</a>
