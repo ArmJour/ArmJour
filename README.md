@@ -20,8 +20,8 @@
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="./assets/activity-light.4bcbe081.svg" />
-  <img src="./assets/activity-dark.0c46c690.svg" width="100%" alt="Contribution activity, last 26 weeks" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/activity-light.844990c3.svg" />
+  <img src="./assets/activity-dark.b2eed9a6.svg" width="100%" alt="Contribution activity, last 26 weeks" />
 </picture>
 
 <code>~/links</code>&nbsp; <a href="https://github.com/armjour">GitHub</a>
